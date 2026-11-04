@@ -11,6 +11,9 @@ interface MessageBubbleProps {
   contentHtml: string | null;
   // Voice-mode questions get a small mic marker.
   mode?: ChatMessageModeType;
+  // Shows a ▶ that replays this answer.
+  onReadAloud?: () => void;
+  isReadAloudDisabled?: boolean;
   // Omitted for optimistic messages that have no server timestamp yet.
   createdAt?: string;
 }
@@ -31,6 +34,8 @@ export default function MessageBubble({
   contentHtml,
   mode,
   createdAt,
+  onReadAloud,
+  isReadAloudDisabled = false,
 }: MessageBubbleProps) {
   const isVoiceQuestion = role === 'user' && mode === CHAT_MESSAGE_MODES.VOICE;
 
@@ -50,7 +55,7 @@ export default function MessageBubble({
         )}
       </div>
       {/* A pending question has no timestamp yet, but may have the marker. */}
-      {(createdAt || isVoiceQuestion) && (
+      {(createdAt || isVoiceQuestion || onReadAloud) && (
         <span className="text-ghost flex items-center gap-1 px-1 text-[11px]">
           {isVoiceQuestion && (
             <span title="Asked in voice mode" className="flex items-center">
@@ -63,6 +68,18 @@ export default function MessageBubble({
               hour: '2-digit',
               minute: '2-digit',
             })}
+          {onReadAloud && (
+            <button
+              type="button"
+              onClick={onReadAloud}
+              disabled={isReadAloudDisabled}
+              aria-label="Read aloud"
+              title="Read aloud"
+              className="enabled:hover:text-fg cursor-pointer px-1 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              ▶
+            </button>
+          )}
         </span>
       )}
     </div>

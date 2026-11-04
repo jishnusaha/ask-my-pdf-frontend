@@ -18,6 +18,8 @@ export const TURN_STATES = {
   RECORDING: 'recording',
   TRANSCRIBING: 'transcribing',
   ANSWERING: 'answering',
+  // A saved answer being replayed with the read-aloud button.
+  READING_ALOUD: 'reading_aloud',
 } as const;
 
 export type TurnStateType = (typeof TURN_STATES)[keyof typeof TURN_STATES];

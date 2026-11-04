@@ -20,6 +20,9 @@ interface MessageListProps {
   streamingAnswer?: string | null;
   isThinking?: boolean;
   error?: string | null;
+  // Replays a saved answer; omitted when the browser can't speak.
+  onReadAloud?: (content: string) => void;
+  isReadAloudDisabled?: boolean;
 }
 
 export default function MessageList({
@@ -30,6 +33,8 @@ export default function MessageList({
   streamingAnswer,
   isThinking,
   error,
+  onReadAloud,
+  isReadAloudDisabled,
 }: MessageListProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   // Whether new content scrolls the list down. Turned off once the user
@@ -78,6 +83,13 @@ export default function MessageList({
           content={message.content}
           contentHtml={message.content_html}
           mode={message.mode}
+          // Saved answers only: not the streaming bubble or an error.
+          onReadAloud={
+            onReadAloud && message.role === 'assistant'
+              ? () => onReadAloud(message.content)
+              : undefined
+          }
+          isReadAloudDisabled={isReadAloudDisabled}
           createdAt={message.created_at}
         />
       ))}

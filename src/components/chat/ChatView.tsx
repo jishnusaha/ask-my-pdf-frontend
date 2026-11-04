@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { CHAT_LIST_LIMIT, MESSAGE_LIST_LIMIT } from '@/constants/chat';
 import {
@@ -44,8 +44,16 @@ const INPUT_PLACEHOLDERS: Record<TurnStateType, string> = {
   [TURN_STATES.RECORDING]: "Listening… tap stop when you're done",
   [TURN_STATES.TRANSCRIBING]: 'Transcribing…',
   [TURN_STATES.ANSWERING]: 'Answering…',
+  [TURN_STATES.READING_ALOUD]: 'Reading the answer aloud…',
 };
 const SPEAKING_PLACEHOLDER = 'Speaking… ask again when it finishes';
+
+// Speech support never changes while the page is open, so there is nothing to
+// subscribe to. The server snapshot is false, so the server render and the
+// first client render agree.
+function subscribeToNothing() {
+  return () => {};
+}
 
 export default function ChatView({ chatId }: { chatId: number }) {
   // The question being sent. It stays on screen (also after a failure) until
@@ -188,6 +196,29 @@ export default function ChatView({ chatId }: { chatId: number }) {
     }
   }
 
+  // Replays a saved answer. It reuses the spoken-answer machinery (sentences,
+  // speech cleaning, watchdog, cancel on leave) with nothing to reveal, since
+  // the answer is already on screen. It reads the raw saved text, not
+  // content_html. speak() runs inside this click, which iOS needs.
+  function handleReadAloud(content: string) {
+    if (turnState !== TURN_STATES.IDLE) return;
+    unlockSpeech();
+    const spokenAnswer = createSpokenAnswer({
+      speak,
+      cancel: cancelSpeech,
+      onReveal: () => {},
+    });
+    spokenAnswerRef.current = spokenAnswer;
+    setTurnState(TURN_STATES.READING_ALOUD);
+    spokenAnswer.addText(content);
+    spokenAnswer.finish(() => {
+      if (spokenAnswerRef.current === spokenAnswer) {
+        spokenAnswerRef.current = null;
+      }
+      setTurnState(TURN_STATES.IDLE);
+    });
+  }
+
   const isChatMissing =
     !!messagesError &&
     !messagesResponse &&
@@ -216,10 +247,17 @@ export default function ChatView({ chatId }: { chatId: number }) {
   useEffect(() => () => spokenAnswerRef.current?.cancel(), []);
 
   const isAnswering = turnState === TURN_STATES.ANSWERING;
-  // Everything that could start another question: the text field, Send and the
-  // voice mode toggle. (The mic is locked only while answering, because during
-  // recording it is the stop button.)
+  // Everything that could start another question: the text field, Send, the
+  // voice mode toggle and the read-aloud buttons. (The mic is locked only
+  // while something is playing, because during recording it is the stop
+  // button.)
   const isLocked = turnState !== TURN_STATES.IDLE;
+  const isMicLocked = isAnswering || turnState === TURN_STATES.READING_ALOUD;
+  const canReadAloud = useSyncExternalStore(
+    subscribeToNothing,
+    isSpeechSupported,
+    () => false,
+  );
   const inputPlaceholder =
     isAnswering &&
     pendingMode === CHAT_MESSAGE_MODES.VOICE &&
@@ -256,6 +294,8 @@ export default function ChatView({ chatId }: { chatId: number }) {
             streamedAnswer === null
           }
           error={sendError}
+          onReadAloud={canReadAloud ? handleReadAloud : undefined}
+          isReadAloudDisabled={isLocked}
         />
       )}
       <MessageInput
@@ -271,7 +311,7 @@ export default function ChatView({ chatId }: { chatId: number }) {
         {isVoiceMode && (
           <MicButton
             chatId={chatId}
-            disabled={isAnswering}
+            disabled={isMicLocked}
             onTranscribed={text => handleSend(text, CHAT_MESSAGE_MODES.VOICE)}
             onTurnStateChange={setTurnState}
           />

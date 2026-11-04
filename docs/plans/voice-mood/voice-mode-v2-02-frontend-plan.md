@@ -36,7 +36,7 @@ Project rules that bind these steps (from the frontend `CLAUDE.md`):
 - [~] F7: Speak and reveal in sync (code + 21 unit tests done 2026-11-05, fake voice only; needs a browser test. Lone-citation sentences join the previous unrevealed sentence instead of "reveal right away", to keep order)
 - [~] F8: Turn lock (code + 5 timer tests done 2026-11-05; needs a browser test. Refocus only after a typed turn; no user Stop button, per the turn rule)
 - [~] F9: Render history (code done 2026-11-05; backend returns `mode` (checked by GET on a real chat); needs a browser look)
-- [ ] F10: Read-aloud button
+- [~] F10: Read-aloud button (code done 2026-11-05; spoken output checked in node on a real saved answer and a text-mode sample; needs a browser test)
 
 ---
 
