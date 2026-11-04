@@ -4,7 +4,13 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { CHAT_LIST_LIMIT, MESSAGE_LIST_LIMIT } from '@/constants/chat';
-import { cancelSpeech, speak, unlockSpeech } from '@/lib/speaker';
+import {
+  cancelSpeech,
+  isSpeechSupported,
+  speak,
+  unlockSpeech,
+} from '@/lib/speaker';
+import { createSpokenAnswer } from '@/lib/spokenAnswer';
 import { getErrorMessage } from '@/lib/utils';
 import { useAppDispatch } from '@/store';
 import {
@@ -13,7 +19,11 @@ import {
   useGetChatMessagesQuery,
 } from '@/store/services/api';
 import { streamMessage } from '@/store/services/messageStream';
-import { CHAT_MESSAGE_MODES, ChatMessageModeType } from '@/types/chat';
+import {
+  CHAT_MESSAGE_MODES,
+  ChatMessageModeType,
+  IChatMessage,
+} from '@/types/chat';
 import ChatHeader from './ChatHeader';
 import MessageInput from './MessageInput';
 import MessageList from './MessageList';
@@ -50,7 +60,7 @@ export default function ChatView({ chatId }: { chatId: number }) {
       }),
     },
   );
-  // Also the cache key that handleSend patches, so it must stay the same.
+  // Also the cache key that commitSaved patches, so it must stay the same.
   const messagesArgs = { chatId, limit: MESSAGE_LIST_LIMIT };
   const {
     data: messagesResponse,
@@ -67,46 +77,79 @@ export default function ChatView({ chatId }: { chatId: number }) {
     sentMessageIds !== null &&
     sentMessageIds.every(id => messages.some(message => message.id === id));
 
+  // Shows the saved messages (with their citation badges) in the history and
+  // hides the streamed bubbles.
+  function commitSaved(saved: IChatMessage[]) {
+    // Commit the ids first, then patch the cache. RTK Query batches the
+    // patch (`queryResultPatched` is auto-batched), so it reaches React a
+    // frame later. With the ids already committed, the render that adds the
+    // saved messages is the same one that hides the streamed bubbles: no
+    // frame shows both, and none shows neither.
+    flushSync(() => setSentMessageIds(saved.map(message => message.id)));
+    const { patches } = dispatch(
+      api.util.updateQueryData('getChatMessages', messagesArgs, draft => {
+        const knownIds = new Set(draft.results.map(message => message.id));
+        const added = saved.filter(message => !knownIds.has(message.id));
+        draft.results.push(...added);
+        draft.count += added.length;
+      }),
+    );
+    // No patch means the history had no data yet (its first load is still
+    // running and may predate the save), so refetch it instead. It is also
+    // empty when the history already had the messages; a refetch is harmless.
+    if (patches.length === 0) {
+      dispatch(
+        api.util.invalidateTags([{ type: 'chat-messages', id: chatId }]),
+      );
+    }
+  }
+
   async function handleSend(question: string, mode: ChatMessageModeType) {
     setPendingQuestion(question);
     setStreamedAnswer(null);
     setSentMessageIds(null);
     setSendError(null);
     setIsSending(true);
+    // In voice mode the answer is spoken sentence by sentence, and each
+    // sentence is added to the screen when it starts playing. Without speech
+    // support it falls back to showing the tokens as they arrive.
+    const spokenAnswer =
+      mode === CHAT_MESSAGE_MODES.VOICE && isSpeechSupported()
+        ? createSpokenAnswer({
+            speak,
+            cancel: cancelSpeech,
+            onReveal: text => setStreamedAnswer(prev => (prev ?? '') + text),
+          })
+        : null;
+    // Before the first await, so a Send tap counts as the gesture iOS needs.
+    if (spokenAnswer) unlockSpeech();
     try {
       const saved = await streamMessage({
         chatId,
         question,
         mode,
-        onToken: delta => setStreamedAnswer(prev => (prev ?? '') + delta),
+        onToken: delta =>
+          spokenAnswer
+            ? spokenAnswer.addText(delta)
+            : setStreamedAnswer(prev => (prev ?? '') + delta),
       });
-      // Commit the ids first, then patch the cache. RTK Query batches the
-      // patch (`queryResultPatched` is auto-batched), so it reaches React a
-      // frame later. With the ids already committed, the render that adds the
-      // saved messages is the same one that hides the streamed bubbles: no
-      // frame shows both, and none shows neither.
-      flushSync(() => setSentMessageIds(saved.map(message => message.id)));
-      const { patches } = dispatch(
-        api.util.updateQueryData('getChatMessages', messagesArgs, draft => {
-          const knownIds = new Set(draft.results.map(message => message.id));
-          const added = saved.filter(message => !knownIds.has(message.id));
-          draft.results.push(...added);
-          draft.count += added.length;
-        }),
-      );
-      // No patch means the history had no data yet (its first load is still
-      // running and may predate the save), so refetch it instead. It is also
-      // empty when the history already had the messages; a refetch is harmless.
-      if (patches.length === 0) {
-        dispatch(
-          api.util.invalidateTags([{ type: 'chat-messages', id: chatId }]),
-        );
-      }
+      // isSending ends here, not in a `finally`: in voice mode it stays true
+      // while the answer is still playing, which keeps Send, the mic and the
+      // mode toggle locked. (The turn lock is completed in F8.)
+      const endTurn = () => {
+        commitSaved(saved);
+        setIsSending(false);
+      };
+      // Voice: the saved answer replaces the subtitles only after the last
+      // sentence has played. Text: right away.
+      if (spokenAnswer) spokenAnswer.finish(endTurn);
+      else endTurn();
     } catch (e) {
-      // Nothing was saved, so the partial answer must not stay as if it were.
+      // Nothing was saved, so the partial answer must not stay as if it were,
+      // and the voice must stop saying it.
+      spokenAnswer?.cancel();
       setStreamedAnswer(null);
       setSendError(getErrorMessage(e));
-    } finally {
       setIsSending(false);
     }
   }
@@ -133,44 +176,12 @@ export default function ChatView({ chatId }: { chatId: number }) {
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
       <ChatHeader title={title ?? 'Chat'}>
-        <div className="flex items-center gap-3">
-          {/* TEMP (F4 test): removed in F7. */}
-          {isVoiceMode && (
-            <>
-              <button
-                type="button"
-                onClick={() => {
-                  unlockSpeech();
-                  [
-                    'Hello, this is a test.',
-                    'This is the second sentence.',
-                  ].forEach((sentence, index) =>
-                    speak(sentence, {
-                      onStart: () => console.log(`[speaker] start ${index}`),
-                      onEnd: () => console.log(`[speaker] end ${index}`),
-                    }),
-                  );
-                }}
-                className="text-muted hover:text-fg cursor-pointer text-xs"
-              >
-                Test voice
-              </button>
-              <button
-                type="button"
-                onClick={() => cancelSpeech()}
-                className="text-muted hover:text-fg cursor-pointer text-xs"
-              >
-                Stop
-              </button>
-            </>
-          )}
-          {/* Locked while streaming, so a turn's mode can't change mid-answer. */}
-          <VoiceModeToggle
-            checked={isVoiceMode}
-            onChange={setIsVoiceMode}
-            disabled={isSending}
-          />
-        </div>
+        {/* Locked while streaming, so a turn's mode can't change mid-answer. */}
+        <VoiceModeToggle
+          checked={isVoiceMode}
+          onChange={setIsVoiceMode}
+          disabled={isSending}
+        />
       </ChatHeader>
       <ReuploadBar chatId={chatId} />
       {loadError ? (
@@ -182,7 +193,9 @@ export default function ChatView({ chatId }: { chatId: number }) {
           pendingQuestion={isPendingSaved ? null : pendingQuestion}
           streamingAnswer={isPendingSaved ? null : streamedAnswer}
           // Also while the saved messages are on their way into the history,
-          // so an answer that arrives without tokens leaves no empty frame.
+          // so an answer that arrives without tokens leaves no empty frame. In
+          // voice mode streamedAnswer stays null until the first sentence
+          // starts playing, so the dots last until then.
           isThinking={
             (isSending || (sentMessageIds !== null && !isPendingSaved)) &&
             streamedAnswer === null

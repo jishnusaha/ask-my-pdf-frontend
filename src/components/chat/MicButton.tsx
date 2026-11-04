@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MAX_RECORDING_SECONDS } from '@/constants/chat';
+import { unlockSpeech } from '@/lib/speaker';
 import { getErrorMessage } from '@/lib/utils';
 import { useTranscribeAudioMutation } from '@/store/services/api';
 import {
@@ -174,6 +175,10 @@ export default function MicButton({
   }
 
   async function startRecording() {
+    // The spoken question reaches handleSend only after the transcribe await,
+    // which iOS does not count as a tap. So unlock speech here, synchronously
+    // inside this tap, to let the answer be spoken later.
+    unlockSpeech();
     setError(null);
     setFailedRecording(null);
     const format = pickFormat();

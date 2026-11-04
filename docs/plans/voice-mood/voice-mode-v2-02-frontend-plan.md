@@ -33,7 +33,7 @@ Project rules that bind these steps (from the frontend `CLAUDE.md`):
 - [~] F4: The speaker module (code done 2026-11-04, build + eslint pass; temp "Test voice" button in header until F7; needs a browser test)
 - [~] F5: The speech cleaner (code + 12 unit tests done 2026-11-05; `npm test` passes)
 - [~] F6: The sentence buffer (code + tests done 2026-11-05; `npm test` 45/45)
-- [ ] F7: Speak and reveal in sync
+- [~] F7: Speak and reveal in sync (code + 21 unit tests done 2026-11-05, fake voice only; needs a browser test. Lone-citation sentences join the previous unrevealed sentence instead of "reveal right away", to keep order)
 - [ ] F8: Turn lock (listen fully before the next question)
 - [ ] F9: Render history
 - [ ] F10: Read-aloud button
