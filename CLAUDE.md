@@ -9,13 +9,14 @@ Next.js 16 frontend for AskMyPDF (chat with a PDF). It replaces the Django templ
 ```bash
 npm run dev                    # :3000
 npm run build                  # also type-checks; the reliable "does it work" check
+npm test                       # unit tests: node --test on src/**/*.test.ts, no dependency
 npx eslint .                   # NOT `npm run lint` / `lint:fix` — see below
 npx prettier --write <files>   # prettier-plugin-tailwindcss sorts classes
 npx next typegen               # regenerate PageProps/LayoutProps after adding a route
 ```
 
 - `npm run lint` and `npm run lint:fix` are **broken**: they call `next lint`, removed in Next 16, so the arg is read as a directory (`no such directory: …/lint`). Use `npx eslint .`.
-- There is no test suite. `npm run build` plus `npx eslint .` is the whole gate.
+- The gate is `npm run build` + `npx eslint .` + `npm test`. Tests cover only pure `src/lib` functions so far (`speechText.test.ts`). They run under Node's `--experimental-strip-types`, so a module under test must have no `@/` imports and only erasable TS syntax, and the test imports it with a `.ts` extension (`allowImportingTsExtensions` in tsconfig). Node prints two harmless warnings (ExperimentalWarning, MODULE_TYPELESS_PACKAGE_JSON).
 - Known baseline failures, not yours: `npx eslint .` reports exactly one error, `@typescript-eslint/no-explicit-any` in `src/types/api.ts:2`; `npx prettier --check .` fails on `src/store/index.ts`. Anything beyond those two is new.
 - `npx tsc --noEmit` only works after a build has generated `.next/types` (or `npx next typegen`), because `PageProps<'/chats/[chatId]'>` and `LayoutProps<'/'>` are generated global types.
 - `npm run build` can run while `next dev` is running (dev writes `.next/dev`).

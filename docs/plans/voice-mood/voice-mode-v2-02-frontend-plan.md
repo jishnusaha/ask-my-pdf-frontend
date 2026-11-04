@@ -31,7 +31,7 @@ Project rules that bind these steps (from the frontend `CLAUDE.md`):
 - [~] F2: Record audio (code done 2026-11-04, build + eslint pass; committed 4c7b347; dev playback removed in F3)
 - [~] F3: Send audio to transcribe (code done 2026-11-04, build + eslint pass; needs a browser test against B5. Known gap until F8: a typed question sent while transcribing races the voice question)
 - [~] F4: The speaker module (code done 2026-11-04, build + eslint pass; temp "Test voice" button in header until F7; needs a browser test)
-- [ ] F5: The speech cleaner
+- [~] F5: The speech cleaner (code + 12 unit tests done 2026-11-05; `npm test` passes)
 - [ ] F6: The sentence buffer
 - [ ] F7: Speak and reveal in sync
 - [ ] F8: Turn lock (listen fully before the next question)
