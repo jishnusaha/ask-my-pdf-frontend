@@ -1,5 +1,6 @@
 import { readServerSentEvents } from '@/lib/sse';
 import {
+  ChatMessageModeType,
   IChatMessage,
   IMessageStreamError,
   IMessageStreamToken,
@@ -51,17 +52,20 @@ async function* readEvents(body: ReadableStream<Uint8Array>) {
   }
 }
 
-// Sends a question to the streaming endpoint, calls `onToken` with each piece
-// of the answer, and resolves with the saved `[user, assistant]` messages.
+// Sends a question (with the `mode` it was asked in) to the streaming endpoint,
+// calls `onToken` with each piece of the answer, and resolves with the saved
+// `[user, assistant]` messages.
 // Deliberately not abortable: the backend saves nothing when the client
 // disconnects, so letting it finish keeps the question and its answer.
 export async function streamMessage({
   chatId,
   question,
+  mode,
   onToken,
 }: {
   chatId: number;
   question: string;
+  mode: ChatMessageModeType;
   onToken: (delta: string) => void;
 }): Promise<IChatMessage[]> {
   let response: Response;
@@ -74,7 +78,7 @@ export async function streamMessage({
           'Content-Type': 'application/json',
           Accept: 'text/event-stream',
         },
-        body: JSON.stringify({ question }),
+        body: JSON.stringify({ question, mode }),
       },
     );
   } catch (e) {

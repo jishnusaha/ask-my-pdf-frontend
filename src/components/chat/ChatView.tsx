@@ -12,10 +12,12 @@ import {
   useGetChatMessagesQuery,
 } from '@/store/services/api';
 import { streamMessage } from '@/store/services/messageStream';
+import { CHAT_MESSAGE_MODES, ChatMessageModeType } from '@/types/chat';
 import ChatHeader from './ChatHeader';
 import MessageInput from './MessageInput';
 import MessageList from './MessageList';
 import ReuploadBar from './ReuploadBar';
+import VoiceModeToggle from './VoiceModeToggle';
 
 const statusClass =
   'text-ghost flex flex-1 items-center justify-center text-sm';
@@ -31,6 +33,9 @@ export default function ChatView({ chatId }: { chatId: number }) {
   const [sentMessageIds, setSentMessageIds] = useState<number[] | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
   const [isSending, setIsSending] = useState(false);
+  // Whether questions are sent as voice turns. Resets per chat, because
+  // ChatView is keyed by chatId.
+  const [isVoiceMode, setIsVoiceMode] = useState(false);
   const dispatch = useAppDispatch();
   const router = useRouter();
 
@@ -60,7 +65,7 @@ export default function ChatView({ chatId }: { chatId: number }) {
     sentMessageIds !== null &&
     sentMessageIds.every(id => messages.some(message => message.id === id));
 
-  async function handleSend(question: string) {
+  async function handleSend(question: string, mode: ChatMessageModeType) {
     setPendingQuestion(question);
     setStreamedAnswer(null);
     setSentMessageIds(null);
@@ -70,6 +75,7 @@ export default function ChatView({ chatId }: { chatId: number }) {
       const saved = await streamMessage({
         chatId,
         question,
+        mode,
         onToken: delta => setStreamedAnswer(prev => (prev ?? '') + delta),
       });
       // Commit the ids first, then patch the cache. RTK Query batches the
@@ -124,7 +130,14 @@ export default function ChatView({ chatId }: { chatId: number }) {
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
-      <ChatHeader title={title ?? 'Chat'} />
+      <ChatHeader title={title ?? 'Chat'}>
+        {/* Locked while streaming, so a turn's mode can't change mid-answer. */}
+        <VoiceModeToggle
+          checked={isVoiceMode}
+          onChange={setIsVoiceMode}
+          disabled={isSending}
+        />
+      </ChatHeader>
       <ReuploadBar chatId={chatId} />
       {loadError ? (
         <div className={statusClass}>{loadError}</div>
@@ -143,7 +156,15 @@ export default function ChatView({ chatId }: { chatId: number }) {
           error={sendError}
         />
       )}
-      <MessageInput onSend={handleSend} disabled={isSending} />
+      <MessageInput
+        onSend={question =>
+          handleSend(
+            question,
+            isVoiceMode ? CHAT_MESSAGE_MODES.VOICE : CHAT_MESSAGE_MODES.TEXT,
+          )
+        }
+        disabled={isSending}
+      />
     </div>
   );
 }

@@ -1,5 +1,15 @@
 export type ChatMessageRoleType = 'user' | 'assistant';
 
+// Runtime values for the mode, so code can write CHAT_MESSAGE_MODES.VOICE
+// instead of a raw string. The type is derived from it: 'text' | 'voice'.
+export const CHAT_MESSAGE_MODES = {
+  TEXT: 'text',
+  VOICE: 'voice',
+} as const;
+
+export type ChatMessageModeType =
+  (typeof CHAT_MESSAGE_MODES)[keyof typeof CHAT_MESSAGE_MODES];
+
 export interface IChat {
   id: number;
   title: string;
