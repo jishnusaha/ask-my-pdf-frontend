@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { CHAT_LIST_LIMIT, MESSAGE_LIST_LIMIT } from '@/constants/chat';
+import { cancelSpeech, speak, unlockSpeech } from '@/lib/speaker';
 import { getErrorMessage } from '@/lib/utils';
 import { useAppDispatch } from '@/store';
 import {
@@ -132,12 +133,44 @@ export default function ChatView({ chatId }: { chatId: number }) {
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
       <ChatHeader title={title ?? 'Chat'}>
-        {/* Locked while streaming, so a turn's mode can't change mid-answer. */}
-        <VoiceModeToggle
-          checked={isVoiceMode}
-          onChange={setIsVoiceMode}
-          disabled={isSending}
-        />
+        <div className="flex items-center gap-3">
+          {/* TEMP (F4 test): removed in F7. */}
+          {isVoiceMode && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  unlockSpeech();
+                  [
+                    'Hello, this is a test.',
+                    'This is the second sentence.',
+                  ].forEach((sentence, index) =>
+                    speak(sentence, {
+                      onStart: () => console.log(`[speaker] start ${index}`),
+                      onEnd: () => console.log(`[speaker] end ${index}`),
+                    }),
+                  );
+                }}
+                className="text-muted hover:text-fg cursor-pointer text-xs"
+              >
+                Test voice
+              </button>
+              <button
+                type="button"
+                onClick={() => cancelSpeech()}
+                className="text-muted hover:text-fg cursor-pointer text-xs"
+              >
+                Stop
+              </button>
+            </>
+          )}
+          {/* Locked while streaming, so a turn's mode can't change mid-answer. */}
+          <VoiceModeToggle
+            checked={isVoiceMode}
+            onChange={setIsVoiceMode}
+            disabled={isSending}
+          />
+        </div>
       </ChatHeader>
       <ReuploadBar chatId={chatId} />
       {loadError ? (
