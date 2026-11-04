@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createSpokenAnswer } from './spokenAnswer.ts';
 
@@ -231,6 +231,152 @@ test('cancel after finish still completes it, without revealing anything', () =>
   assert.deepEqual(reveals, []);
   assert.equal(finishedCount(), 1);
 });
+
+// The safety timer. Only setTimeout is faked, so the tests move the clock by
+// hand; they are written against the documented numbers (12 spoken characters
+// per second plus 5 seconds), not against the constants in the module.
+function timerTest(name: string, body: () => void | Promise<void>) {
+  test(name, async () => {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      await body();
+    } finally {
+      mock.timers.reset();
+    }
+  });
+}
+
+const budgetFor = (spokenLength: number) =>
+  Math.ceil(spokenLength / 12) * 1000 + 5000;
+
+timerTest(
+  'finish ends the turn after the budget if the voice never reports the end',
+  () => {
+    const { answer, calls, reveals, cancelCount, finish, finishedCount } =
+      setup();
+
+    answer.addText('Dropout randomly turns off neurons [Page 4]. ');
+    finish();
+    const budget = budgetFor(calls[0].text.length);
+    assert.equal(finishedCount(), 0);
+
+    mock.timers.tick(budget - 1);
+    assert.equal(finishedCount(), 0);
+    assert.equal(cancelCount(), 0);
+
+    mock.timers.tick(1);
+    assert.equal(finishedCount(), 1);
+    assert.equal(cancelCount(), 1);
+
+    // The browser reports the stopped utterance late; nothing changes.
+    calls[0].callbacks.onStart?.();
+    calls[0].callbacks.onEnd?.();
+    mock.timers.tick(100_000);
+    assert.equal(finishedCount(), 1);
+    assert.equal(cancelCount(), 1);
+    assert.deepEqual(reveals, []);
+  },
+);
+
+timerTest('a voice event before the budget runs out restarts it', () => {
+  const { answer, calls, cancelCount, finish, finishedCount } = setup();
+
+  answer.addText('Dropout randomly turns off neurons. ');
+  answer.addText('It was proposed in 2014 by Hinton. ');
+  finish();
+  assert.equal(calls.length, 2);
+  const first = budgetFor(calls[0].text.length + calls[1].text.length);
+  const second = budgetFor(calls[1].text.length);
+
+  // The first sentence ends (its start was never reported) one millisecond
+  // before the deadline. Only the second sentence is left to wait for, with a
+  // fresh budget for it alone.
+  mock.timers.tick(first - 1);
+  assert.equal(finishedCount(), 0);
+  calls[0].callbacks.onEnd?.();
+
+  // The first deadline has long passed, and the turn is still open, one
+  // millisecond short of the new one.
+  mock.timers.tick(second - 1);
+  assert.equal(finishedCount(), 0);
+  assert.equal(cancelCount(), 0);
+
+  // The second sentence starts, which restarts the budget once more.
+  calls[1].callbacks.onStart?.();
+  mock.timers.tick(second - 1);
+  assert.equal(finishedCount(), 0);
+  assert.equal(cancelCount(), 0);
+
+  mock.timers.tick(1);
+  assert.equal(finishedCount(), 1);
+  assert.equal(cancelCount(), 1);
+});
+
+timerTest('normal completion clears the timer', () => {
+  const { answer, calls, cancelCount, finish, finishedCount } = setup();
+
+  answer.addText('Dropout randomly turns off neurons. ');
+  finish();
+  calls[0].callbacks.onStart?.();
+  calls[0].callbacks.onEnd?.();
+  assert.equal(finishedCount(), 1);
+
+  mock.timers.tick(100_000);
+  assert.equal(finishedCount(), 1);
+  assert.equal(cancelCount(), 0);
+});
+
+timerTest(
+  'cancel after finish ends the turn on a microtask, once, and clears the timer',
+  async () => {
+    const { answer, calls, reveals, cancelCount, finish, finishedCount } =
+      setup();
+
+    answer.addText('Dropout randomly turns off neurons. ');
+    answer.addText('It was proposed in 2014 by Hinton. ');
+    finish();
+    assert.equal(calls.length, 2);
+
+    answer.cancel();
+    assert.equal(cancelCount(), 1);
+    // Not inside cancel(): the caller may be in a React effect cleanup.
+    assert.equal(finishedCount(), 0);
+
+    await Promise.resolve();
+    assert.equal(finishedCount(), 1);
+
+    // The browser reports the stopped utterances afterwards, and time passes:
+    // no second finish, no extra cancel, nothing revealed.
+    calls[0].callbacks.onStart?.();
+    calls[0].callbacks.onEnd?.();
+    calls[1].callbacks.onEnd?.();
+    mock.timers.tick(100_000);
+    await Promise.resolve();
+    assert.equal(finishedCount(), 1);
+    assert.equal(cancelCount(), 1);
+    assert.deepEqual(reveals, []);
+  },
+);
+
+timerTest(
+  'cancel before finish, then finish, ends at once and once',
+  async () => {
+    const { answer, calls, cancelCount, finish, finishedCount } = setup();
+
+    answer.addText('Dropout randomly turns off neurons. ');
+    answer.cancel();
+    assert.equal(finishedCount(), 0);
+
+    finish();
+    assert.equal(finishedCount(), 1);
+
+    await Promise.resolve();
+    calls[0].callbacks.onEnd?.();
+    mock.timers.tick(100_000);
+    assert.equal(finishedCount(), 1);
+    assert.equal(cancelCount(), 1);
+  },
+);
 
 // Whatever the chunking, once everything has played the screen has received
 // exactly the streamed text: no character lost, repeated or reordered.

@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { CHAT_LIST_LIMIT, MESSAGE_LIST_LIMIT } from '@/constants/chat';
 import {
@@ -23,6 +23,8 @@ import {
   CHAT_MESSAGE_MODES,
   ChatMessageModeType,
   IChatMessage,
+  TURN_STATES,
+  TurnStateType,
 } from '@/types/chat';
 import ChatHeader from './ChatHeader';
 import MessageInput from './MessageInput';
@@ -34,6 +36,17 @@ import VoiceModeToggle from './VoiceModeToggle';
 const statusClass =
   'text-ghost flex flex-1 items-center justify-center text-sm';
 
+type SpokenAnswer = ReturnType<typeof createSpokenAnswer>;
+
+// What the locked text field says, so the user can see why it is locked.
+const INPUT_PLACEHOLDERS: Record<TurnStateType, string> = {
+  [TURN_STATES.IDLE]: 'Ask a question...',
+  [TURN_STATES.RECORDING]: "Listening… tap stop when you're done",
+  [TURN_STATES.TRANSCRIBING]: 'Transcribing…',
+  [TURN_STATES.ANSWERING]: 'Answering…',
+};
+const SPEAKING_PLACEHOLDER = 'Speaking… ask again when it finishes';
+
 export default function ChatView({ chatId }: { chatId: number }) {
   // The question being sent. It stays on screen (also after a failure) until
   // the next send, or until the history cache contains the saved copy.
@@ -44,7 +57,18 @@ export default function ChatView({ chatId }: { chatId: number }) {
   // Ids of the messages the backend saved for the pending question.
   const [sentMessageIds, setSentMessageIds] = useState<number[] | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
-  const [isSending, setIsSending] = useState(false);
+  // The current question, from the first tap on the mic or on Send until the
+  // answer has fully finished (in voice mode, until the last sentence has
+  // played). Everything that could start another question is locked until it
+  // is IDLE again; MicButton reports the recording and transcribing parts.
+  const [turnState, setTurnState] = useState<TurnStateType>(TURN_STATES.IDLE);
+  // How the pending question was asked (F9 uses it for the icon on its bubble).
+  const [pendingMode, setPendingMode] = useState<ChatMessageModeType | null>(
+    null,
+  );
+  // The spoken answer of the turn in progress, so it can be stopped when the
+  // user leaves. Null in text mode and between turns.
+  const spokenAnswerRef = useRef<SpokenAnswer | null>(null);
   // Whether questions are sent as voice turns. Resets per chat, because
   // ChatView is keyed by chatId.
   const [isVoiceMode, setIsVoiceMode] = useState(false);
@@ -109,7 +133,8 @@ export default function ChatView({ chatId }: { chatId: number }) {
     setStreamedAnswer(null);
     setSentMessageIds(null);
     setSendError(null);
-    setIsSending(true);
+    setPendingMode(mode);
+    setTurnState(TURN_STATES.ANSWERING);
     // In voice mode the answer is spoken sentence by sentence, and each
     // sentence is added to the screen when it starts playing. Without speech
     // support it falls back to showing the tokens as they arrive.
@@ -121,6 +146,7 @@ export default function ChatView({ chatId }: { chatId: number }) {
             onReveal: text => setStreamedAnswer(prev => (prev ?? '') + text),
           })
         : null;
+    spokenAnswerRef.current = spokenAnswer;
     // Before the first await, so a Send tap counts as the gesture iOS needs.
     if (spokenAnswer) unlockSpeech();
     try {
@@ -133,24 +159,31 @@ export default function ChatView({ chatId }: { chatId: number }) {
             ? spokenAnswer.addText(delta)
             : setStreamedAnswer(prev => (prev ?? '') + delta),
       });
-      // isSending ends here, not in a `finally`: in voice mode it stays true
-      // while the answer is still playing, which keeps Send, the mic and the
-      // mode toggle locked. (The turn lock is completed in F8.)
+      // The turn ends here, not in a `finally`: in voice mode it stays
+      // ANSWERING while the answer is still playing, which keeps Send, the
+      // text field, the mic and the mode toggle locked.
       const endTurn = () => {
         commitSaved(saved);
-        setIsSending(false);
+        if (spokenAnswerRef.current === spokenAnswer) {
+          spokenAnswerRef.current = null;
+        }
+        setTurnState(TURN_STATES.IDLE);
       };
       // Voice: the saved answer replaces the subtitles only after the last
-      // sentence has played. Text: right away.
+      // sentence has played (or the spoken answer was cancelled because the
+      // user left, then at once). Text: right away.
       if (spokenAnswer) spokenAnswer.finish(endTurn);
       else endTurn();
     } catch (e) {
       // Nothing was saved, so the partial answer must not stay as if it were,
       // and the voice must stop saying it.
       spokenAnswer?.cancel();
+      if (spokenAnswerRef.current === spokenAnswer) {
+        spokenAnswerRef.current = null;
+      }
       setStreamedAnswer(null);
       setSendError(getErrorMessage(e));
-      setIsSending(false);
+      setTurnState(TURN_STATES.IDLE);
     }
   }
 
@@ -173,14 +206,34 @@ export default function ChatView({ chatId }: { chatId: number }) {
     if (isChatMissing) router.replace('/');
   }, [isChatMissing, router]);
 
+  // Runs when ChatView unmounts (another chat: it is keyed by chatId) and when
+  // Activity hides this route (the upload page): the voice must stop and stay
+  // stopped. The stream is deliberately not aborted (2026-11-02 decision), so
+  // the cancelled spoken answer ignores the tokens still arriving, and
+  // finish() commits the saved answer as soon as `done` arrives, ready for when
+  // the user comes back.
+  useEffect(() => () => spokenAnswerRef.current?.cancel(), []);
+
+  const isAnswering = turnState === TURN_STATES.ANSWERING;
+  // Everything that could start another question: the text field, Send and the
+  // voice mode toggle. (The mic is locked only while answering, because during
+  // recording it is the stop button.)
+  const isLocked = turnState !== TURN_STATES.IDLE;
+  const inputPlaceholder =
+    isAnswering &&
+    pendingMode === CHAT_MESSAGE_MODES.VOICE &&
+    isSpeechSupported()
+      ? SPEAKING_PLACEHOLDER
+      : INPUT_PLACEHOLDERS[turnState];
+
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
       <ChatHeader title={title ?? 'Chat'}>
-        {/* Locked while streaming, so a turn's mode can't change mid-answer. */}
+        {/* Locked during a turn, so its mode can't change mid-answer. */}
         <VoiceModeToggle
           checked={isVoiceMode}
           onChange={setIsVoiceMode}
-          disabled={isSending}
+          disabled={isLocked}
         />
       </ChatHeader>
       <ReuploadBar chatId={chatId} />
@@ -197,7 +250,7 @@ export default function ChatView({ chatId }: { chatId: number }) {
           // voice mode streamedAnswer stays null until the first sentence
           // starts playing, so the dots last until then.
           isThinking={
-            (isSending || (sentMessageIds !== null && !isPendingSaved)) &&
+            (isAnswering || (sentMessageIds !== null && !isPendingSaved)) &&
             streamedAnswer === null
           }
           error={sendError}
@@ -210,13 +263,15 @@ export default function ChatView({ chatId }: { chatId: number }) {
             isVoiceMode ? CHAT_MESSAGE_MODES.VOICE : CHAT_MESSAGE_MODES.TEXT,
           )
         }
-        disabled={isSending}
+        disabled={isLocked}
+        placeholder={inputPlaceholder}
       >
         {isVoiceMode && (
           <MicButton
             chatId={chatId}
-            disabled={isSending}
+            disabled={isAnswering}
             onTranscribed={text => handleSend(text, CHAT_MESSAGE_MODES.VOICE)}
+            onTurnStateChange={setTurnState}
           />
         )}
       </MessageInput>

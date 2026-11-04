@@ -9,6 +9,8 @@ import {
   IRecordedAudio,
   RECORDING_EXTENSIONS,
   RecordingExtensionType,
+  TURN_STATES,
+  TurnStateType,
 } from '@/types/chat';
 
 interface MicButtonProps {
@@ -16,6 +18,12 @@ interface MicButtonProps {
   disabled?: boolean;
   // Called with the transcribed question once the server has heard something.
   onTranscribed: (text: string) => void;
+  // Tells the parent which turn state the button is in (see TURN_STATES). It
+  // reports IDLE on every way out except a successful transcription: then the
+  // parent takes the turn over and sets ANSWERING itself. Must be stable (a
+  // state setter): the cleanup effect below depends on it, and a new function
+  // on every render would discard a recording in progress.
+  onTurnStateChange: (state: TurnStateType) => void;
 }
 
 // Local state of the button, same style as CHAT_MESSAGE_MODES.
@@ -27,6 +35,15 @@ const MIC_STATUSES = {
 } as const;
 
 type MicStatusType = (typeof MIC_STATUSES)[keyof typeof MIC_STATUSES];
+
+// What each status means for the turn. Starting counts as recording, so the
+// text input is locked while the permission prompt is open.
+const TURN_STATE_BY_STATUS: Record<MicStatusType, TurnStateType> = {
+  [MIC_STATUSES.IDLE]: TURN_STATES.IDLE,
+  [MIC_STATUSES.STARTING]: TURN_STATES.RECORDING,
+  [MIC_STATUSES.RECORDING]: TURN_STATES.RECORDING,
+  [MIC_STATUSES.TRANSCRIBING]: TURN_STATES.TRANSCRIBING,
+};
 
 // Tried in order. There is deliberately no fallback to the browser default
 // type: the backend validates the file extension, so it must be one of these.
@@ -90,8 +107,12 @@ export default function MicButton({
   chatId,
   disabled = false,
   onTranscribed,
+  onTurnStateChange,
 }: MicButtonProps) {
   const [status, setStatus] = useState<MicStatusType>(MIC_STATUSES.IDLE);
+  // The same value as `status`, readable from the cleanup effect, which must
+  // not re-run when the status changes.
+  const statusRef = useRef<MicStatusType>(MIC_STATUSES.IDLE);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [error, setError] = useState<string | null>(null);
   // The recording whose upload failed, kept for Try again until it succeeds.
@@ -119,6 +140,14 @@ export default function MicButton({
     streamRef.current = null;
   }, []);
 
+  // Every status change goes through here, so the parent hears about it.
+  // `shouldReport` is false only when a question is handed to the parent.
+  function updateStatus(next: MicStatusType, shouldReport = true) {
+    statusRef.current = next;
+    setStatus(next);
+    if (shouldReport) onTurnStateChange(TURN_STATE_BY_STATUS[next]);
+  }
+
   // Runs on unmount and when Next's Activity hides the route. A recording in
   // progress is discarded: its handlers are detached so nothing is stored.
   useEffect(() => {
@@ -133,9 +162,15 @@ export default function MicButton({
       }
       chunksRef.current = [];
       releaseMic();
+      // Only a busy mic gives the turn back. An idle one may be sitting out an
+      // answer that the parent is still playing, and that must stay locked.
+      if (statusRef.current !== MIC_STATUSES.IDLE) {
+        onTurnStateChange(TURN_STATES.IDLE);
+      }
+      statusRef.current = MIC_STATUSES.IDLE;
       setStatus(MIC_STATUSES.IDLE);
     };
-  }, [releaseMic]);
+  }, [releaseMic, onTurnStateChange]);
 
   function stopRecording() {
     const recorder = recorderRef.current;
@@ -145,7 +180,7 @@ export default function MicButton({
   // Uploads one recording and hands the transcribed question to the parent.
   async function sendRecording(recording: IRecordedAudio) {
     const session = sessionRef.current;
-    setStatus(MIC_STATUSES.TRANSCRIBING);
+    updateStatus(MIC_STATUSES.TRANSCRIBING);
     setError(null);
 
     const data = new FormData();
@@ -159,18 +194,21 @@ export default function MicButton({
       if (session !== sessionRef.current) return;
       setError(getErrorMessage(e));
       setFailedRecording(isBadRequest(e) ? null : recording);
-      setStatus(MIC_STATUSES.IDLE);
+      updateStatus(MIC_STATUSES.IDLE);
       return;
     }
     if (session !== sessionRef.current) return;
 
     setFailedRecording(null);
-    setStatus(MIC_STATUSES.IDLE);
     const question = text.trim();
     if (!question) {
+      updateStatus(MIC_STATUSES.IDLE);
       setError(NOT_HEARD_MESSAGE);
       return;
     }
+    // The question goes to the parent, which sets ANSWERING in the same
+    // batch, so IDLE is not reported.
+    updateStatus(MIC_STATUSES.IDLE, false);
     onTranscribed(question);
   }
 
@@ -192,7 +230,7 @@ export default function MicButton({
     }
 
     const session = sessionRef.current;
-    setStatus(MIC_STATUSES.STARTING);
+    updateStatus(MIC_STATUSES.STARTING);
     let stream: MediaStream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({
@@ -205,7 +243,7 @@ export default function MicButton({
     } catch (e) {
       if (session !== sessionRef.current) return;
       setError(getMicErrorMessage(e));
-      setStatus(MIC_STATUSES.IDLE);
+      updateStatus(MIC_STATUSES.IDLE);
       return;
     }
     // Torn down while the permission prompt was open: don't keep the mic.
@@ -228,11 +266,12 @@ export default function MicButton({
         recorderRef.current = null;
         chunksRef.current = [];
         releaseMic();
-        setStatus(MIC_STATUSES.IDLE);
         if (blob.size === 0) {
+          updateStatus(MIC_STATUSES.IDLE);
           setError(EMPTY_MESSAGE);
           return;
         }
+        // Goes straight to TRANSCRIBING, without reporting IDLE in between.
         sendRecording({ blob, extension: format.extension });
       };
       recorderRef.current = recorder;
@@ -242,13 +281,13 @@ export default function MicButton({
       recorderRef.current = null;
       releaseMic();
       setError(START_FAILED_MESSAGE);
-      setStatus(MIC_STATUSES.IDLE);
+      updateStatus(MIC_STATUSES.IDLE);
       return;
     }
 
     const startedAt = Date.now();
     setElapsedSeconds(0);
-    setStatus(MIC_STATUSES.RECORDING);
+    updateStatus(MIC_STATUSES.RECORDING);
     timerRef.current = window.setInterval(() => {
       const elapsedMs = Date.now() - startedAt;
       setElapsedSeconds(

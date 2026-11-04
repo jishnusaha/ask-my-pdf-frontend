@@ -10,6 +10,18 @@ export const CHAT_MESSAGE_MODES = {
 export type ChatMessageModeType =
   (typeof CHAT_MESSAGE_MODES)[keyof typeof CHAT_MESSAGE_MODES];
 
+// Where the current question stands, from the moment it starts (recording,
+// transcribing, answering) until the answer has fully finished. Everything
+// that could start another question is locked unless it is IDLE.
+export const TURN_STATES = {
+  IDLE: 'idle',
+  RECORDING: 'recording',
+  TRANSCRIBING: 'transcribing',
+  ANSWERING: 'answering',
+} as const;
+
+export type TurnStateType = (typeof TURN_STATES)[keyof typeof TURN_STATES];
+
 // Extensions the transcribe endpoint accepts that the browser can record.
 export const RECORDING_EXTENSIONS = { WEBM: 'webm', MP4: 'mp4' } as const;
 
