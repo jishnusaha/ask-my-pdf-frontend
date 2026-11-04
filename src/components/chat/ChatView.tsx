@@ -16,6 +16,7 @@ import { CHAT_MESSAGE_MODES, ChatMessageModeType } from '@/types/chat';
 import ChatHeader from './ChatHeader';
 import MessageInput from './MessageInput';
 import MessageList from './MessageList';
+import MicButton from './MicButton';
 import ReuploadBar from './ReuploadBar';
 import VoiceModeToggle from './VoiceModeToggle';
 
@@ -164,7 +165,9 @@ export default function ChatView({ chatId }: { chatId: number }) {
           )
         }
         disabled={isSending}
-      />
+      >
+        {isVoiceMode && <MicButton disabled={isSending} />}
+      </MessageInput>
     </div>
   );
 }

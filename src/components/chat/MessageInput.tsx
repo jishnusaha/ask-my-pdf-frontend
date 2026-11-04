@@ -1,15 +1,17 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { ReactNode, useRef, useState } from 'react';
 
 interface MessageInputProps {
   onSend: (question: string) => void;
   disabled?: boolean;
+  children?: ReactNode;
 }
 
 export default function MessageInput({
   onSend,
   disabled = false,
+  children,
 }: MessageInputProps) {
   const [value, setValue] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
@@ -24,6 +26,7 @@ export default function MessageInput({
 
   return (
     <div className="border-border flex gap-2.5 border-t px-6 py-4">
+      {children}
       <input
         ref={inputRef}
         type="text"

@@ -10,6 +10,18 @@ export const CHAT_MESSAGE_MODES = {
 export type ChatMessageModeType =
   (typeof CHAT_MESSAGE_MODES)[keyof typeof CHAT_MESSAGE_MODES];
 
+// Extensions the transcribe endpoint accepts that the browser can record.
+export const RECORDING_EXTENSIONS = { WEBM: 'webm', MP4: 'mp4' } as const;
+
+export type RecordingExtensionType =
+  (typeof RECORDING_EXTENSIONS)[keyof typeof RECORDING_EXTENSIONS];
+
+// One finished recording; F3 builds the upload filename from the extension.
+export interface IRecordedAudio {
+  blob: Blob;
+  extension: RecordingExtensionType;
+}
+
 export interface IChat {
   id: number;
   title: string;
