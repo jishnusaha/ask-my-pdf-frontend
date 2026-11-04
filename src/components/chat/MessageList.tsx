@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { IChatMessage } from '@/types/chat';
+import { ChatMessageModeType, IChatMessage } from '@/types/chat';
 import MessageBubble from './MessageBubble';
 import ThinkingIndicator from './ThinkingIndicator';
 
@@ -13,6 +13,8 @@ interface MessageListProps {
   // True while the history is first loading, so the empty state doesn't flash.
   isLoading?: boolean;
   pendingQuestion?: string | null;
+  // The mode the pending question was asked in, for its voice marker.
+  pendingMode?: ChatMessageModeType | null;
   // The answer streamed so far, shown as plain text until the saved
   // (server-rendered) message replaces it.
   streamingAnswer?: string | null;
@@ -24,6 +26,7 @@ export default function MessageList({
   messages,
   isLoading,
   pendingQuestion,
+  pendingMode,
   streamingAnswer,
   isThinking,
   error,
@@ -74,6 +77,7 @@ export default function MessageList({
           role={message.role}
           content={message.content}
           contentHtml={message.content_html}
+          mode={message.mode}
           createdAt={message.created_at}
         />
       ))}
@@ -82,6 +86,7 @@ export default function MessageList({
           role="user"
           content={pendingQuestion}
           contentHtml={null}
+          mode={pendingMode ?? undefined}
         />
       )}
       {hasStreamingAnswer && (

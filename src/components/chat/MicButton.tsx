@@ -12,6 +12,7 @@ import {
   TURN_STATES,
   TurnStateType,
 } from '@/types/chat';
+import MicIcon from './MicIcon';
 
 interface MicButtonProps {
   chatId: number;
@@ -355,20 +356,7 @@ export default function MicButton({
             <rect x="5" y="5" width="14" height="14" rx="2" />
           </svg>
         ) : (
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="size-5"
-          >
-            <rect x="9" y="3" width="6" height="12" rx="3" />
-            <path d="M5 11a7 7 0 0 0 14 0" />
-            <path d="M12 18v3" />
-          </svg>
+          <MicIcon className="size-5" />
         )}
       </button>
     </div>

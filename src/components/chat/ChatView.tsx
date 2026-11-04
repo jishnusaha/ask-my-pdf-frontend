@@ -62,7 +62,8 @@ export default function ChatView({ chatId }: { chatId: number }) {
   // played). Everything that could start another question is locked until it
   // is IDLE again; MicButton reports the recording and transcribing parts.
   const [turnState, setTurnState] = useState<TurnStateType>(TURN_STATES.IDLE);
-  // How the pending question was asked (F9 uses it for the icon on its bubble).
+  // How the pending question was asked: picks the placeholder while it is
+  // answered, and the mic marker on its bubble.
   const [pendingMode, setPendingMode] = useState<ChatMessageModeType | null>(
     null,
   );
@@ -244,6 +245,7 @@ export default function ChatView({ chatId }: { chatId: number }) {
           messages={messages}
           isLoading={isMessagesLoading}
           pendingQuestion={isPendingSaved ? null : pendingQuestion}
+          pendingMode={pendingMode}
           streamingAnswer={isPendingSaved ? null : streamedAnswer}
           // Also while the saved messages are on their way into the history,
           // so an answer that arrives without tokens leaves no empty frame. In

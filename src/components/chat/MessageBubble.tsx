@@ -1,9 +1,16 @@
-import { ChatMessageRoleType } from '@/types/chat';
+import {
+  CHAT_MESSAGE_MODES,
+  ChatMessageModeType,
+  ChatMessageRoleType,
+} from '@/types/chat';
+import MicIcon from './MicIcon';
 
 interface MessageBubbleProps {
   role: ChatMessageRoleType;
   content: string;
   contentHtml: string | null;
+  // Voice-mode questions get a small mic marker.
+  mode?: ChatMessageModeType;
   // Omitted for optimistic messages that have no server timestamp yet.
   createdAt?: string;
 }
@@ -22,8 +29,11 @@ export default function MessageBubble({
   role,
   content,
   contentHtml,
+  mode,
   createdAt,
 }: MessageBubbleProps) {
+  const isVoiceQuestion = role === 'user' && mode === CHAT_MESSAGE_MODES.VOICE;
+
   return (
     <div className={`flex max-w-[75%] flex-col gap-1 ${wrapperClass[role]}`}>
       <div
@@ -39,12 +49,20 @@ export default function MessageBubble({
           <div className="whitespace-pre-wrap">{content}</div>
         )}
       </div>
-      {createdAt && (
-        <span className="text-ghost px-1 text-[11px]">
-          {new Date(createdAt).toLocaleTimeString([], {
-            hour: '2-digit',
-            minute: '2-digit',
-          })}
+      {/* A pending question has no timestamp yet, but may have the marker. */}
+      {(createdAt || isVoiceQuestion) && (
+        <span className="text-ghost flex items-center gap-1 px-1 text-[11px]">
+          {isVoiceQuestion && (
+            <span title="Asked in voice mode" className="flex items-center">
+              <MicIcon className="size-3" />
+              <span className="sr-only">Asked in voice mode</span>
+            </span>
+          )}
+          {createdAt &&
+            new Date(createdAt).toLocaleTimeString([], {
+              hour: '2-digit',
+              minute: '2-digit',
+            })}
         </span>
       )}
     </div>

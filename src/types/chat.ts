@@ -48,6 +48,8 @@ export interface IChat {
 export interface IChatMessage {
   id: number;
   role: ChatMessageRoleType;
+  // Whether voice mode was on for the turn; set on both its question and answer.
+  mode: ChatMessageModeType;
   content: string;
   content_html: string | null;
   created_at: string;
