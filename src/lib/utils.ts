@@ -1,11 +1,21 @@
 // Turns an RTK Query `.unwrap()` rejection (`{ status, data }`) into a message.
 export function getErrorMessage(error: unknown): string {
-  const { status, data } = (error ?? {}) as {
+  const { status, data, originalStatus } = (error ?? {}) as {
     status?: unknown;
     data?: unknown;
+    originalStatus?: unknown;
   };
 
   if (status === 'FETCH_ERROR') return 'Could not reach the server.';
+  // fetchBaseQuery reports a body that isn't JSON (such as Django's HTML error
+  // page for a 500) with the raw text as `data`. That must never be shown as
+  // is. The stream client's PARSING_ERROR has an object as `data` and falls
+  // through to the `detail` branch below.
+  if (status === 'PARSING_ERROR' && typeof data === 'string') {
+    return typeof originalStatus === 'number'
+      ? `The server responded with ${originalStatus}.`
+      : 'Received an unexpected response from the server.';
+  }
   if (typeof data === 'string' && data) return data;
 
   if (data && typeof data === 'object') {

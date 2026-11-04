@@ -22,6 +22,11 @@ export interface IRecordedAudio {
   extension: RecordingExtensionType;
 }
 
+// Response of the transcribe endpoint; `text` is "" when nothing was said.
+export interface ITranscribeResponse {
+  text: string;
+}
+
 export interface IChat {
   id: number;
   title: string;

@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MAX_RECORDING_SECONDS } from '@/constants/chat';
+import { getErrorMessage } from '@/lib/utils';
+import { useTranscribeAudioMutation } from '@/store/services/api';
 import {
   IRecordedAudio,
   RECORDING_EXTENSIONS,
@@ -9,7 +11,10 @@ import {
 } from '@/types/chat';
 
 interface MicButtonProps {
+  chatId: number;
   disabled?: boolean;
+  // Called with the transcribed question once the server has heard something.
+  onTranscribed: (text: string) => void;
 }
 
 // Local state of the button, same style as CHAT_MESSAGE_MODES.
@@ -17,6 +22,7 @@ const MIC_STATUSES = {
   IDLE: 'idle',
   STARTING: 'starting',
   RECORDING: 'recording',
+  TRANSCRIBING: 'transcribing',
 } as const;
 
 type MicStatusType = (typeof MIC_STATUSES)[keyof typeof MIC_STATUSES];
@@ -39,6 +45,7 @@ const BLOCKED_MESSAGE =
 const NO_MIC_MESSAGE = 'No microphone was found.';
 const START_FAILED_MESSAGE = 'Could not start the microphone.';
 const EMPTY_MESSAGE = 'Nothing was recorded, try again.';
+const NOT_HEARD_MESSAGE = "I didn't catch that, try again.";
 
 // How often the timer re-reads the clock. Elapsed time comes from timestamps,
 // not from counting ticks, so a throttled background tab can't make it drift.
@@ -67,43 +74,37 @@ function formatTime(totalSeconds: number) {
   return `${minutes}:${seconds}`;
 }
 
-// TEMP (F2 test): replaced by the transcribe call in F3.
-function DevPlayer({ blob }: { blob: Blob }) {
-  const audioRef = useRef<HTMLAudioElement>(null);
-
-  // The URL goes onto the element directly: keeping it in state would mean
-  // calling setState in the effect body, which the React lint rules reject.
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    const objectUrl = URL.createObjectURL(blob);
-    audio.src = objectUrl;
-    return () => {
-      audio.removeAttribute('src');
-      URL.revokeObjectURL(objectUrl);
-    };
-  }, [blob]);
-
+// A 400 means the server rejected the file itself, so sending it again
+// can't succeed.
+function isBadRequest(e: unknown) {
   return (
-    <audio ref={audioRef} controls className="h-9 w-64">
-      Your browser does not support audio playback.
-    </audio>
+    typeof e === 'object' &&
+    e !== null &&
+    'status' in e &&
+    (e as { status: unknown }).status === 400
   );
 }
 
-export default function MicButton({ disabled = false }: MicButtonProps) {
+export default function MicButton({
+  chatId,
+  disabled = false,
+  onTranscribed,
+}: MicButtonProps) {
   const [status, setStatus] = useState<MicStatusType>(MIC_STATUSES.IDLE);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [lastRecording, setLastRecording] = useState<IRecordedAudio | null>(
+  // The recording whose upload failed, kept for Try again until it succeeds.
+  const [failedRecording, setFailedRecording] = useState<IRecordedAudio | null>(
     null,
   );
+  const [transcribeAudio] = useTranscribeAudioMutation();
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<number | null>(null);
   // Bumped when the component is torn down, so a start that was still waiting
-  // for the permission prompt can tell it was abandoned.
+  // for the permission prompt, or an upload still in flight, can tell it was
+  // abandoned.
   const sessionRef = useRef(0);
 
   // Ends the timer and releases the mic, so the browser's mic indicator
@@ -140,8 +141,41 @@ export default function MicButton({ disabled = false }: MicButtonProps) {
     if (recorder && recorder.state !== 'inactive') recorder.stop();
   }
 
+  // Uploads one recording and hands the transcribed question to the parent.
+  async function sendRecording(recording: IRecordedAudio) {
+    const session = sessionRef.current;
+    setStatus(MIC_STATUSES.TRANSCRIBING);
+    setError(null);
+
+    const data = new FormData();
+    data.append('audio', recording.blob, `audio.${recording.extension}`);
+
+    let text: string;
+    try {
+      ({ text } = await transcribeAudio({ chatId, data }).unwrap());
+    } catch (e) {
+      // Torn down while waiting: the result belongs to nobody.
+      if (session !== sessionRef.current) return;
+      setError(getErrorMessage(e));
+      setFailedRecording(isBadRequest(e) ? null : recording);
+      setStatus(MIC_STATUSES.IDLE);
+      return;
+    }
+    if (session !== sessionRef.current) return;
+
+    setFailedRecording(null);
+    setStatus(MIC_STATUSES.IDLE);
+    const question = text.trim();
+    if (!question) {
+      setError(NOT_HEARD_MESSAGE);
+      return;
+    }
+    onTranscribed(question);
+  }
+
   async function startRecording() {
     setError(null);
+    setFailedRecording(null);
     const format = pickFormat();
     if (!format) {
       setError(UNSUPPORTED_MESSAGE);
@@ -194,7 +228,7 @@ export default function MicButton({ disabled = false }: MicButtonProps) {
           setError(EMPTY_MESSAGE);
           return;
         }
-        setLastRecording({ blob, extension: format.extension });
+        sendRecording({ blob, extension: format.extension });
       };
       recorderRef.current = recorder;
       // No timeslice: the browser hands over one complete file on stop.
@@ -220,27 +254,38 @@ export default function MicButton({ disabled = false }: MicButtonProps) {
   }
 
   const isRecording = status === MIC_STATUSES.RECORDING;
+  const isTranscribing = status === MIC_STATUSES.TRANSCRIBING;
   // The user must always be able to stop, so only the other states lock.
   const isDisabled =
-    status === MIC_STATUSES.STARTING || (disabled && !isRecording);
+    status === MIC_STATUSES.STARTING ||
+    isTranscribing ||
+    (disabled && !isRecording);
 
   return (
     <div className="relative flex shrink-0">
       {/* Above the input row, so the row's height never changes. */}
-      {(isRecording || error || lastRecording) && (
+      {(isRecording || isTranscribing || error) && (
         <div className="bg-surface absolute bottom-full left-0 mb-2 flex w-max max-w-sm flex-col gap-1.5 rounded-[10px] px-3 py-2 text-xs">
           {isRecording && (
             <span className="text-muted">
               {formatTime(elapsedSeconds)} / {formatTime(MAX_RECORDING_SECONDS)}
             </span>
           )}
+          {isTranscribing && <span className="text-muted">Transcribing…</span>}
           {error && (
             <span role="alert" className="text-error">
               {error}
             </span>
           )}
-          {lastRecording && !isRecording && (
-            <DevPlayer blob={lastRecording.blob} />
+          {failedRecording && status === MIC_STATUSES.IDLE && (
+            <button
+              type="button"
+              onClick={() => sendRecording(failedRecording)}
+              disabled={disabled}
+              className="text-accent enabled:hover:text-accent-hover cursor-pointer self-start disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              Try again
+            </button>
           )}
         </div>
       )}

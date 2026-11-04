@@ -1,5 +1,10 @@
 import { ICustomError, IPaginatedResponse } from '@/types/api';
-import { IChat, IChatMessage, IDocumentChunk } from '@/types/chat';
+import {
+  IChat,
+  IChatMessage,
+  IDocumentChunk,
+  ITranscribeResponse,
+} from '@/types/chat';
 import {
   type BaseQueryFn,
   createApi,
@@ -64,6 +69,21 @@ export const api = createApi({
         error ? [] : [{ type: 'chat-chunks', id: chatId }],
     }),
 
+    // No invalidatesTags: transcribing changes nothing on the server.
+    transcribeAudio: build.mutation<
+      ITranscribeResponse,
+      {
+        chatId: number;
+        data: FormData;
+      }
+    >({
+      query: ({ chatId, data }) => ({
+        url: `/chats/api/${chatId}/transcribe/`,
+        method: 'POST',
+        body: data,
+      }),
+    }),
+
     getChatMessages: build.query<
       IPaginatedResponse<IChatMessage>,
       {
@@ -107,5 +127,6 @@ export const {
   useCreateChatMutation,
   useGetChatMessagesQuery,
   useReuploadChatPdfMutation,
+  useTranscribeAudioMutation,
   useGetChatChunksQuery,
 } = api;

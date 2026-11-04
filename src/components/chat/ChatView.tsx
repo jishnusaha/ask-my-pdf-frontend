@@ -166,7 +166,13 @@ export default function ChatView({ chatId }: { chatId: number }) {
         }
         disabled={isSending}
       >
-        {isVoiceMode && <MicButton disabled={isSending} />}
+        {isVoiceMode && (
+          <MicButton
+            chatId={chatId}
+            disabled={isSending}
+            onTranscribed={text => handleSend(text, CHAT_MESSAGE_MODES.VOICE)}
+          />
+        )}
       </MessageInput>
     </div>
   );

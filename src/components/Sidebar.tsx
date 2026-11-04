@@ -63,6 +63,20 @@ export default function Sidebar() {
           <p className="text-ghost p-3 text-[13px]">No chats yet.</p>
         )}
       </div>
+
+      {/* Attribution required by the ElevenLabs free plan. */}
+      <p className="border-border text-faint border-t px-4 py-3 text-[11px]">
+        Speech recognition by ElevenLabs (
+        <a
+          href="https://elevenlabs.io"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="hover:text-fg-soft underline"
+        >
+          elevenlabs.io
+        </a>
+        )
+      </p>
     </aside>
   );
 }

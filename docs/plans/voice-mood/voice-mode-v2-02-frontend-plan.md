@@ -28,8 +28,8 @@ Project rules that bind these steps (from the frontend `CLAUDE.md`):
 ## Progress
 
 - [~] F1: Voice mode toggle (code done 2026-11-04, build + eslint pass; end-to-end test waits for backend B1–B3)
-- [~] F2: Record audio (code done 2026-11-04, build + eslint pass; needs a browser test, dev playback still in)
-- [ ] F3: Send audio to transcribe
+- [~] F2: Record audio (code done 2026-11-04, build + eslint pass; committed 4c7b347; dev playback removed in F3)
+- [~] F3: Send audio to transcribe (code done 2026-11-04, build + eslint pass; needs a browser test against B5. Known gap until F8: a typed question sent while transcribing races the voice question)
 - [ ] F4: The speaker module
 - [ ] F5: The speech cleaner
 - [ ] F6: The sentence buffer
