@@ -145,8 +145,9 @@ export default function ChatView({ chatId }: { chatId: number }) {
     setPendingMode(mode);
     setTurnState(TURN_STATES.ANSWERING);
     // In voice mode the answer is spoken sentence by sentence, and each
-    // sentence is added to the screen when it starts playing. Without speech
-    // support it falls back to showing the tokens as they arrive.
+    // sentence is typed out on screen while its voice plays; the next one
+    // starts when both are done. Without speech support it falls back to
+    // showing the tokens as they arrive.
     const spokenAnswer =
       mode === CHAT_MESSAGE_MODES.VOICE && isSpeechSupported()
         ? createSpokenAnswer({
@@ -197,16 +198,16 @@ export default function ChatView({ chatId }: { chatId: number }) {
   }
 
   // Replays a saved answer. It reuses the spoken-answer machinery (sentences,
-  // speech cleaning, watchdog, cancel on leave) with nothing to reveal, since
-  // the answer is already on screen. It reads the raw saved text, not
-  // content_html. speak() runs inside this click, which iOS needs.
+  // speech cleaning, watchdog, cancel on leave) without `onReveal`, since the
+  // answer is already on screen: nothing is typed, so each sentence follows the
+  // voice at its own pace. It reads the raw saved text, not content_html.
+  // speak() runs inside this click, which iOS needs.
   function handleReadAloud(content: string) {
     if (turnState !== TURN_STATES.IDLE) return;
     unlockSpeech();
     const spokenAnswer = createSpokenAnswer({
       speak,
       cancel: cancelSpeech,
-      onReveal: () => {},
     });
     spokenAnswerRef.current = spokenAnswer;
     setTurnState(TURN_STATES.READING_ALOUD);
@@ -288,7 +289,7 @@ export default function ChatView({ chatId }: { chatId: number }) {
           // Also while the saved messages are on their way into the history,
           // so an answer that arrives without tokens leaves no empty frame. In
           // voice mode streamedAnswer stays null until the first sentence
-          // starts playing, so the dots last until then.
+          // starts typing (with its voice), so the dots last until then.
           isThinking={
             (isAnswering || (sentMessageIds !== null && !isPendingSaved)) &&
             streamedAnswer === null

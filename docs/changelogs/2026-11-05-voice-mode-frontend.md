@@ -54,3 +54,30 @@ A user can turn on voice mode, ask by voice, hear the answer sentence by sentenc
 - Real `speechSynthesis` behavior varies by browser. The watchdog is what keeps the turn from staying locked; if it fires too early on slow voices, raise `SPEECH_CHARS_PER_SECOND`'s budget in `spokenAnswer.ts`.
 - Rollback: revert the frontend commits from `db7fed1` on. Text chat works with or without the backend's `mode` (the backend defaults to `text`).
 - Follow-ups: browser test on Chrome, Safari and a real iPhone. A privacy-policy mention of the speech providers. Optional: a Stop button, and table (`|`) handling in `toSpeechText`.
+
+---
+
+## Follow-up (same day): voice-mode text is typed out in step with the voice
+
+**What:** `src/lib/spokenAnswer.ts` was rewritten as a sequential player, and `spokenAnswer.test.ts` was replaced (87 tests in all now, on a fake clock). Also: `handleReadAloud` in `ChatView` no longer passes `onReveal`, and the `ChatView`/CLAUDE.md wording was updated.
+
+**Why:** user feedback. Each sentence popped onto the screen all at once, and it should type out character by character instead. The rule: a sentence's voice and typing start together, and the next sentence starts only when both are done ("whichever finishes early waits").
+
+**How:**
+- Only one sentence at a time is handed to `speechSynthesis`; sentences are no longer queued up all at once.
+- Typing starts on the voice's `onStart`, or after 1.5 s if `start` never comes. A 30 ms tick computes the visible part from the elapsed time.
+- Typing duration = spoken characters ÷ speed. The speed starts at 14 cps, then follows the measured speed of the voice (`onStart`→`onEnd`, clamped to 6–30, averaged).
+- `[Page N]` is typed in one step.
+- The watchdog is now per sentence, so playback moves on if one sentence's `end` never comes.
+- Read-aloud passes no `onReveal`, so it isn't slowed down by typing.
+- **Not used:** `onboundary` word events. Chrome's Google voices usually don't fire them, so sync is by measured speed, not word by word.
+
+**Verification:**
+- `npm test` 87/87. The worker's mutation checks broke the "both done" gate (audio-only: 25 failures; typing-only: 9) and the citation-unit rule (4 failures).
+- `npm run build` passed, and `npx eslint .` showed only the baseline.
+- A real-time Node demo with a fake 17 cps voice: typing started ~90 ms after the voice. The next sentence waited for both. By the 3rd sentence, typing and voice ended within ~80 ms of each other. The final screen text equalled the answer.
+- **Not verified:** a real browser voice; how it looks.
+
+**Notes:**
+- There's a short pause between sentences (the browser's `speak` latency, plus waiting for whichever of typing and voice is slower). The first sentence can trail a fast voice a little until the speed is learned.
+- Tuning knobs: the `DEFAULT_CHARS_PER_SECOND` / `START_FALLBACK_MS` constants at the top of `spokenAnswer.ts`.
