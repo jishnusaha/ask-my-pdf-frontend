@@ -62,6 +62,10 @@ export default function MessageList({
     !error;
 
   return (
+    // `relative` keeps absolutely positioned content (e.g. the voice marker's
+    // `sr-only` label) inside this scroller. Without it, such content is placed
+    // against the viewport, so a long history stretches the document below the
+    // screen and scrolling past the list's end slides the whole app up.
     <div
       ref={containerRef}
       onScroll={e => {
@@ -69,7 +73,7 @@ export default function MessageList({
         stickToBottomRef.current =
           el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM_PX;
       }}
-      className="flex flex-1 flex-col gap-4 overflow-y-auto p-6"
+      className="relative flex flex-1 flex-col gap-4 overflow-y-auto p-6"
     >
       {isEmpty && (
         <div className="text-ghost flex flex-1 items-center justify-center text-sm">
