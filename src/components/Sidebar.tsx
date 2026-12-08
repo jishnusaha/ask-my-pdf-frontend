@@ -31,9 +31,53 @@ function ChatListItem({ chat, isActive }: ChatListItemProps) {
   );
 }
 
+// Varied title lengths so the placeholder reads like a real chat list.
+const SKELETON_TITLE_WIDTHS = [
+  'w-4/5',
+  'w-3/5',
+  'w-11/12',
+  'w-2/3',
+  'w-3/4',
+  'w-1/2',
+  'w-5/6',
+  'w-7/12',
+];
+
+const skeletonBarClass = 'shimmer rounded-full bg-surface';
+
+// Same box as ChatListItem (padding, a 20px title line, a date line), so the
+// list fills in without a jump. The per-row delay tilts the band into a wave,
+// and the mask fades the rows out towards the bottom.
+function ChatListSkeleton() {
+  return (
+    <div role="status" aria-label="Loading chats" className="mask-b-from-40%">
+      {SKELETON_TITLE_WIDTHS.map((width, index) => {
+        const delay = { animationDelay: `${index * 80}ms` };
+        return (
+          <div key={width} aria-hidden className="mb-0.5 px-3 py-2.5">
+            <div className="flex h-5 items-center">
+              <div
+                className={`${skeletonBarClass} h-3 ${width}`}
+                style={delay}
+              />
+            </div>
+            <div className="mt-0.5 flex h-4 items-center">
+              <div className={`${skeletonBarClass} h-2 w-18`} style={delay} />
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function Sidebar() {
   const pathname = usePathname();
-  const { data, isError } = useGetChatListQuery({
+  const {
+    data,
+    isError,
+    isLoading: isLoadingChatList,
+  } = useGetChatListQuery({
     limit: CHAT_LIST_LIMIT,
   });
 
@@ -49,6 +93,7 @@ export default function Sidebar() {
       </div>
 
       <div className="flex-1 overflow-y-auto p-2">
+        {isLoadingChatList && <ChatListSkeleton />}
         {data?.results.map(chat => (
           <ChatListItem
             key={chat.id}
