@@ -85,11 +85,12 @@ export default function ChatView({ chatId }: { chatId: number }) {
   const router = useRouter();
 
   // There is no chat-detail endpoint, so the title comes from the chat list.
-  const { title } = useGetChatListQuery(
+  const { title, isChatListLoading } = useGetChatListQuery(
     { limit: CHAT_LIST_LIMIT },
     {
-      selectFromResult: ({ data }) => ({
+      selectFromResult: ({ data, isLoading }) => ({
         title: data?.results.find(chat => chat.id === chatId)?.title,
+        isChatListLoading: isLoading,
       }),
     },
   );
@@ -268,7 +269,7 @@ export default function ChatView({ chatId }: { chatId: number }) {
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
-      <ChatHeader title={title ?? 'Chat'}>
+      <ChatHeader title={isChatListLoading ? null : (title ?? 'Chat')}>
         {/* Locked during a turn, so its mode can't change mid-answer. */}
         <VoiceModeToggle
           checked={isVoiceMode}

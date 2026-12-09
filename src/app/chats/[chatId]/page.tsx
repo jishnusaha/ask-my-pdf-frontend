@@ -1,9 +1,11 @@
 import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
+import ChatPageSkeleton from '@/components/chat/ChatPageSkeleton';
 import ChatView from '@/components/chat/ChatView';
 
 // `chatId` is runtime data (no generateStaticParams), so reading it must sit
-// behind a Suspense boundary for Cache Components.
+// behind a Suspense boundary for Cache Components. Its fallback is a skeleton
+// of the chat page.
 async function Chat({
   params,
 }: {
@@ -18,7 +20,7 @@ async function Chat({
 
 export default function ChatPage({ params }: PageProps<'/chats/[chatId]'>) {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<ChatPageSkeleton />}>
       <Chat params={params} />
     </Suspense>
   );

@@ -3,6 +3,7 @@
 import { useEffect, useRef } from 'react';
 import { ChatMessageModeType, IChatMessage } from '@/types/chat';
 import MessageBubble from './MessageBubble';
+import MessageListSkeleton from './MessageListSkeleton';
 import ThinkingIndicator from './ThinkingIndicator';
 
 // How far from the bottom (px) the list still counts as scrolled to the bottom.
@@ -75,6 +76,7 @@ export default function MessageList({
       }}
       className="relative flex flex-1 flex-col gap-4 overflow-y-auto p-6"
     >
+      {isLoading && <MessageListSkeleton />}
       {isEmpty && (
         <div className="text-ghost flex flex-1 items-center justify-center text-sm">
           Ask your first question about this PDF

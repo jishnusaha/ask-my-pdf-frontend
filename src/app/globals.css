@@ -46,6 +46,8 @@
  * sidebar skeleton) therefore show one band moving down the column, not a
  * separate sweep per bar. The travel (-160px → 380px) covers the sidebar's
  * ~220px bars plus a short pause before the next sweep.
+ * A container can override --shimmer-duration (default 1.6s) and --shimmer-to
+ * (default 380px, the end of the travel).
  */
 @utility shimmer {
   background-image: linear-gradient(
@@ -56,7 +58,7 @@
   );
   background-size: 160px 100%;
   background-repeat: no-repeat;
-  animation: shimmer 1.6s linear infinite both;
+  animation: shimmer var(--shimmer-duration, 1.6s) linear infinite both;
 
   @media (prefers-reduced-motion: reduce) {
     animation: none;
@@ -69,7 +71,32 @@
     background-position: -160px 0;
   }
   to {
-    background-position: 380px 0;
+    background-position: var(--shimmer-to, 380px) 0;
+  }
+}
+
+/*
+ * Same as shimmer, but the band is measured from the right edge. For a bar
+ * whose right edge sits on its container's right edge (a right-aligned
+ * bubble), the band then lands at the same on-screen x as the left-anchored
+ * bars when --shimmer-to equals the container width: one sweep across both.
+ */
+@utility shimmer-end {
+  @apply shimmer;
+  animation-name: shimmer-end;
+
+  /* After animation-name, so it still wins and the animation stays off. */
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+@keyframes shimmer-end {
+  from {
+    background-position: right var(--shimmer-to, 380px) top 0;
+  }
+  to {
+    background-position: right -160px top 0;
   }
 }
 
